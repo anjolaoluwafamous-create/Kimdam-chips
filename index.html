@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KIMDAM CHIPS STORE</title>
+<style>
+:root{--bg:#ffd23f;--card:#fffdf4;--ink:#2b1a05;--go:#1f6b3a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+header,nav,main{max-width:640px;margin:auto;padding:12px}
+h1{margin:0;font-size:2rem;font-weight:900}
+nav{display:flex;flex-wrap:wrap;gap:6px;position:sticky;top:0;background:var(--bg)}
+a.tab,button{font:inherit;font-weight:700;color:var(--ink);background:var(--card);border:2px solid var(--ink);border-radius:10px;padding:8px 12px;text-decoration:none;cursor:pointer}
+button.go{background:var(--go);color:#fff;border-color:var(--go)}
+.card{background:var(--card);border-radius:16px;padding:12px;margin:12px 0}
+.card img{width:100%;height:180px;object-fit:cover;border-radius:10px}
+input,textarea,select{width:100%;font:inherit;padding:10px;margin:4px 0;border:2px solid var(--ink);border-radius:10px}
+input[type=checkbox]{width:auto}
+</style></head><body>
+<header><h1>KIMDAM CHIPS STORE</h1><b>Delicious Snacks, Delivered to You!</b><br>Delivery in Lagos State only. Cash on delivery.<br><button id="music">Music: off</button></header>
+<nav><a class="tab" href="#home">Home</a><a class="tab" href="#products">Products</a><a class="tab" href="#cart">Cart (<span id="n">0</span>)</a><a class="tab" href="#checkout">Checkout</a><a class="tab" href="#about">About</a><a class="tab" href="#contact">Contact</a><a class="tab" href="#admin">Owner</a></nav>
+<main id="m">Loading…</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// Firebase project settings
+var config={apiKey:"AIzaSyBwjrc5rD6hlsP2D6JE_9Au2xorLKDajzI",authDomain:"kimdam-chips.firebaseapp.com",projectId:"kimdam-chips",storageBucket:"kimdam-chips.firebasestorage.app",messagingSenderId:"75783052955",appId:"1:75783052955:web:36ff7fdea0e22d1a66303e"};
+
+var AREAS='Agege,Ajeromi-Ifelodun,Alimosho,Amuwo-Odofin,Apapa,Badagry,Epe,Eti-Osa,Ibeju-Lekki,Ifako-Ijaiye,Ikeja,Ikorodu,Kosofe,Lagos Island,Lagos Mainland,Mushin,Ojo,Oshodi-Isolo,Shomolu,Surulere'.split(',');
+var STATUS=['New Order','Confirmed','Preparing','Out for Delivery','Delivered','Cancelled'];
+var KINDS={r:'Retail',w:'Wholesale (12 pieces)'};
+var db,auth,products=[],orders=[],info={phone:''},user=null,stop=null,cart={},$=function(i){return document.getElementById(i)},m=$('m');
+try{cart=JSON.parse(localStorage.getItem('kimdam'))||{}}catch(e){}
+function keep(){try{localStorage.setItem('kimdam',JSON.stringify(cart))}catch(e){}}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';'})}
+function naira(v){return'₦'+Number(v).toLocaleString('en-NG')}
+function page(){return location.hash.slice(1)||'home'}
+function lines(){return Object.keys(cart).map(function(k){var a=k.split('|'),p=products.find(function(x){return x.id===a[0]});if(!p||!p.on||!p[a[1]])return null;return{key:k,name:p.name+', '+KINDS[a[1]],qty:cart[k],price:p[a[1]]}}).filter(Boolean)}
+function total(l){return l.reduce(function(t,x){return t+x.qty*x.price},0)}
+function count(){$('n').textContent=lines().reduce(function(t,x){return t+x.qty},0)}
+function add(k,d){cart[k]=(cart[k]||0)+d;if(cart[k]<1)delete cart[k];keep();count();if(page()==='cart')render()}
+function fail(e){alert('Something went wrong: '+e.message)}
+
+function wa(id,v,l){var n=String(info.phone||'').replace(/\D/g,'').replace(/^0/,'234');if(!n)return'';
+ var t='New order '+id+'\n'+l.map(function(x){return x.qty+' x '+x.name}).join('\n')+'\nTotal: '+naira(total(l))+' (Cash on Delivery)\n'+v.name+', '+v.phone+'\n'+v.address+', '+v.area+(v.notes?'\n'+v.notes:'');
+ return'<p><a class="tab" target="_blank" rel="noopener" href="https://wa.me/'+n+'?text='+encodeURIComponent(t)+'">Send order on WhatsApp</a></p>'}
+
+function shop(){return products.filter(function(p){return p.on}).map(function(p){
+ return'<div class="card">'+(p.img?'<img src="'+esc(p.img)+'" alt="'+esc(p.name)+'">':'')+'<h3><a href="#item-'+esc(p.id)+'">'+esc(p.name)+'</a></h3><p>'+esc(p.desc)+'</p>'+['r','w'].map(function(k){
+ return p[k]?'<p>'+KINDS[k]+': <b>'+naira(p[k])+'</b><br><input type="number" min="1" value="1" id="q'+esc(p.id)+k+'" aria-label="Quantity"><button class="go" data-add="'+esc(p.id+'|'+k)+'">Add to Cart</button></p>':''}).join('')+(p.r||p.w?'':'<p>Price coming soon</p>')+'</div>'}).join('')||'<p>No products available yet.</p>'}
+
+function summary(edit){var l=lines();return l.map(function(x){return'<p>'+esc(x.name)+'<br>'+x.qty+' × '+naira(x.price)+' = <b>'+naira(x.qty*x.price)+'</b>'+(edit?'<br><button data-k="'+x.key+'" data-d="-1">−</button> <button data-k="'+x.key+'" data-d="1">+</button> <button data-k="'+x.key+'" data-d="'+-x.qty+'">Remove</button>':'')+'</p>'}).join('')+'<h3>Total: '+naira(total(l))+'</h3>'}
+
+function render(){var h=page();count();
+ if(h==='home'||h==='products')m.innerHTML=shop()+'<a class="tab" href="#checkout">Checkout</a>';
+ else if(h.indexOf('item-')===0){var all=products;products=all.filter(function(p){return p.id===h.slice(5)});m.innerHTML=shop()+'<a class="tab" href="#products">Continue shopping</a>';products=all}
+ else if(h==='cart')m.innerHTML='<div class="card">'+(lines().length?summary(true):'<p>Your cart is empty.</p>')+'</div><a class="tab" href="#products">Continue shopping</a> <a class="tab" href="#checkout">Checkout</a>';
+ else if(h==='checkout')m.innerHTML=!lines().length?'<p>Your cart is empty.</p>':'<form class="card" id="order">'+summary()+'<input name="name" placeholder="Full name" required maxlength="80"><input name="phone" type="tel" placeholder="Phone number" required pattern="[0-9+ ]{10,16}"><input name="address" placeholder="Delivery address" required maxlength="200"><select name="area" required><option value="">Area in Lagos</option>'+AREAS.map(function(a){return'<option>'+a+'</option>'}).join('')+'<option value="out">Outside Lagos</option></select><textarea name="notes" placeholder="Extra directions (optional)" maxlength="300"></textarea><label><input type="checkbox" required> My address is in Lagos State</label><p>Payment: <b>Cash on Delivery</b></p><button class="go">Place order</button></form>';
+ else if(h==='about')m.innerHTML='<div class="card">KIMDAM CHIPS STORE sells snacks in Lagos, retail and wholesale. You pay when your order arrives.</div>';
+ else if(h==='contact')m.innerHTML='<div class="card">'+(info.phone?'Call us: <a href="tel:'+esc(info.phone)+'">'+esc(info.phone)+'</a>':'Phone number coming soon.')+'</div>';
+ else if(h==='admin')admin();
+}
+
+function admin(){
+ if(!user){m.innerHTML='<form class="card" id="login"><h2>Owner login</h2><input name="email" type="email" placeholder="Email" required><input name="pass" type="password" placeholder="Password" required><button class="go">Log in</button></form>';return}
+ m.innerHTML='<button id="out">Log out</button><h2>Orders</h2>'+(orders.map(function(o){return'<details class="card"><summary><b>'+esc(o.id)+'</b> · '+esc(o.status)+' · '+naira(o.total)+'</summary><p>'+esc(o.name)+'<br><a href="tel:'+esc(o.phone)+'">'+esc(o.phone)+'</a><br>'+esc(o.address)+', '+esc(o.area)+'<br>'+esc(o.notes)+'</p>'+(o.items||[]).map(function(i){return'<p>'+esc(i.qty)+' × '+esc(i.name)+' at '+naira(i.price)+'</p>'}).join('')+'<p>Cash on Delivery<br>'+new Date(o.date).toLocaleString()+'</p><select data-status="'+esc(o.id)+'">'+STATUS.map(function(s){return'<option'+(s===o.status?' selected':'')+'>'+s+'</option>'}).join('')+'</select></details>'}).join('')||'<p>No orders yet.</p>')+
+ '<h2>Products</h2>'+(products.length?'':'<button id="seed">Add the 4 starter products</button>')+products.concat({id:'',name:'',desc:'',on:true}).map(function(p){return'<details class="card"><summary>'+(p.id?esc(p.name)+(p.on?'':' (unavailable)'):'+ Add new product')+'</summary><form data-id="'+esc(p.id)+'" class="prod"><input name="name" placeholder="Name" value="'+esc(p.name)+'" required><textarea name="desc" placeholder="Description">'+esc(p.desc)+'</textarea><input name="r" type="number" min="0" placeholder="Retail price (1 piece)" value="'+esc(p.r||'')+'"><input name="w" type="number" min="0" placeholder="Wholesale price (12 pieces)" value="'+esc(p.w||'')+'">Photo<input name="photo" type="file" accept="image/*"><label><input name="on" type="checkbox"'+(p.on?' checked':'')+'> Available</label><p><button class="go">Save</button> '+(p.id?'<button type="button" data-del="'+esc(p.id)+'">Delete</button>':'')+'</p></form></details>'}).join('')+
+ '<form class="card" id="info"><input name="phone" type="tel" placeholder="Shop WhatsApp number" value="'+esc(info.phone)+'"><button class="go">Save number</button></form>'}
+
+function shrink(file){return new Promise(function(ok,no){var i=new Image();i.onload=function(){var s=Math.min(1,700/i.width),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.7))};i.onerror=function(){no(Error('Could not read that photo'))};i.src=URL.createObjectURL(file)})}
+
+document.onclick=function(e){var d=e.target.dataset;
+ if(d.add){var a=d.add.split('|'),q=Math.floor($('q'+a[0]+a[1]).value);if(q>0){add(d.add,q);e.target.textContent='Added ✓'}}
+ if(d.k)add(d.k,+d.d);
+ if(d.del&&confirm('Delete this product?'))db.collection('products').doc(d.del).delete().catch(fail);
+ if(e.target.id==='out')auth.signOut();
+ if(e.target.id==='seed')['Potato Chips','Plantain Chips','Chinchin','Peanuts'].forEach(function(n,i){db.collection('products').doc('p'+i).set({name:n,desc:'',r:0,w:0,img:'',on:n!=='Peanuts'}).catch(fail)});
+};
+document.onchange=function(e){var id=e.target.dataset.status;if(id)db.collection('orders').doc(id).update({status:e.target.value}).catch(fail)};
+document.onsubmit=function(e){e.preventDefault();var f=e.target,v=Object.fromEntries(new FormData(f));
+ if(!db)return alert('The shop database is not set up yet.');
+ var btn=f.querySelector('.go');
+ if(f.id==='login')auth.signInWithEmailAndPassword(v.email,v.pass).catch(fail);
+ else if(f.id==='info')db.collection('settings').doc('shop').set({phone:v.phone}).then(function(){btn.textContent='Saved ✓'}).catch(fail);
+ else if(f.id==='order'){
+  if(v.area==='out')return alert('Sorry, we deliver within Lagos State only.');
+  var l=lines(),id='KD-'+Date.now().toString(36).toUpperCase()+Math.random().toString(36).slice(2,5).toUpperCase();btn.disabled=true;
+  db.collection('orders').doc(id).set({name:v.name,phone:v.phone,address:v.address,area:v.area,notes:v.notes,items:l.map(function(x){return{name:x.name,qty:x.qty,price:x.price}}),total:total(l),payment:'Cash on Delivery',status:'New Order',date:Date.now()}).then(function(){cart={};keep();count();m.innerHTML='<div class="card"><h2>Order received</h2><p>Your order number is <b>'+id+'</b>. Pay when it arrives.</p>'+wa(id,v,l)+'</div>'}).catch(function(x){btn.disabled=false;fail(x)});
+ }else if(f.className==='prod'){
+  var file=f.photo.files[0],ref=f.dataset.id?db.collection('products').doc(f.dataset.id):db.collection('products').doc();btn.disabled=true;
+  (file?shrink(file):Promise.resolve(null)).then(function(img){var data={name:v.name,desc:v.desc,r:+v.r||0,w:+v.w||0,on:!!v.on};if(img)data.img=img;return ref.set(data,{merge:true})}).catch(function(x){btn.disabled=false;fail(x)});
+ }
+};
+window.onhashchange=render;
+// Soft background tune, generated in the browser. Phones only allow sound after a tap.
+var ac,timer,step=0,muted=false;
+// 16-step groove: kick, rim, shaker, bass and marimba chords (Am, F, C, G)
+var CHORDS=[[220,262,330],[175,220,262],[262,330,392],[196,247,294]];
+function hit(freq,len,vol,type,end){var o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=type||'sine';o.frequency.setValueAtTime(freq,t);if(end)o.frequency.exponentialRampToValueAtTime(end,t+len);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+len)}
+function note(){var n=step%16,c=CHORDS[Math.floor(step/16)%4];step++;
+ if(n===0||n===7||n===10)hit(130,.18,.22,'sine',45);
+ if(n===4||n===12)hit(800,.05,.05,'square');
+ if(n%2===0)hit(6000+n*100,.025,.012,'square');
+ if(n===0||n===3||n===6||n===11)hit(c[0]/2,.3,.14,'triangle');
+ if([2,5,8,10,13].indexOf(n)>=0){var m=c[(n+Math.floor(step/32))%3]*2;hit(m,.35,.07);hit(m*4,.08,.015)}
+}
+function music(on){clearInterval(timer);timer=null;if(on){ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();timer=setInterval(note,140)}$('music').textContent='Music: '+(on?'on':'off')}
+document.addEventListener('click',function(e){if(e.target.id==='music'){muted=!!timer;music(!timer)}else if(!timer&&!muted)music(true)});
+document.addEventListener('visibilitychange',function(){if(document.hidden)music(false)});
+// Redraw on live updates, but never while someone is typing in a form
+function refresh(){count();if(!m.querySelector('#order,#login')||!lines().length)render()}
+if(config.apiKey==='PASTE'){m.innerHTML='<div class="card">Shop setup is not finished. Follow the setup guide.</div>'}else{
+ firebase.initializeApp(config);db=firebase.firestore();auth=firebase.auth();
+ db.collection('products').onSnapshot(function(s){products=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});refresh()},fail);
+ db.collection('settings').doc('shop').onSnapshot(function(d){info=d.data()||info},fail);
+ auth.onAuthStateChanged(function(u){user=u;if(stop){stop();stop=null}orders=[];
+  if(u)stop=db.collection('orders').orderBy('date','desc').onSnapshot(function(s){orders=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(page()==='admin')render()},fail);
+  if(page()==='admin')render()});
+}
+</script><canvas id="fx" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none"></canvas>
+<script>
+(function(){
+var c=document.getElementById('fx'),x=c.getContext('2d'),W,H,bits=[],COL=['#e63946','#1f6b3a','#1d4ed8','#ff7b00','#fff'];
+function size(){W=c.width=innerWidth;H=c.height=innerHeight}size();addEventListener('resize',size);
+for(var i=0;i<60;i++)bits.push({t:i<4?'plane':i<16?'chip':'conf',x:Math.random()*W,y:Math.random()*H,s:Math.random()+.6,c:COL[i%5],a:Math.random()*6});
+function draw(t){x.clearRect(0,0,W,H);
+ bits.forEach(function(b){x.save();
+  if(b.t==='plane'){b.x+=b.s*1.6;if(b.x>W+40)b.x=-40;x.translate(b.x,b.y+Math.sin(t/500+b.a)*20);x.fillStyle='#fff';x.strokeStyle='#2b1a05';x.beginPath();x.moveTo(30,0);x.lineTo(-18,-16);x.lineTo(-6,0);x.lineTo(-18,16);x.closePath();x.fill();x.stroke();x.beginPath();x.moveTo(30,0);x.lineTo(-6,0);x.stroke()}
+  else if(b.t==='chip'){x.translate(b.x+Math.sin(t/60+b.a)*3,b.y);x.rotate(b.a+Math.sin(t/120+b.a)*.3);x.fillStyle='#f4a51c';x.strokeStyle='#a65f00';x.lineWidth=2;x.beginPath();x.ellipse(0,0,18*b.s,12*b.s,0,0,7);x.fill();x.stroke()}
+  else{b.y+=b.s*1.4;if(b.y>H)b.y=-10;x.translate(b.x+Math.sin(t/400+b.a)*12,b.y);x.rotate(t/300+b.a);x.fillStyle=b.c;x.fillRect(-4,-2,9,5)}
+  x.restore()});
+}
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)draw(0);else(function loop(t){draw(t||0);requestAnimationFrame(loop)})();
+})();
+</script></body></html>
