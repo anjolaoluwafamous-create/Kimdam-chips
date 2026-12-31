@@ -22,7 +22,7 @@ a.tab,button{border-color:transparent}
 input,textarea,select{background:rgba(0,0,0,.55);color:#fff;border-color:transparent}
 option{background:#222}
 </style></head><body>
-<header><h1>KIMDAM CHIPS STORE</h1><b>Delicious Snacks, Delivered to You!</b><br>Delivery in Lagos State only. Cash on delivery. <small>(Version 5)</small><br><br><button id="music">Music: off</button></header>
+<header><h1>KIMDAM CHIPS STORE</h1><b>Delicious Snacks, Delivered to You!</b><br>Delivery in Lagos State only. Cash on delivery. <small>(Version 6)</small><br><br><button id="music">Music: off</button></header>
 <nav><a class="tab" href="#home">Home</a><a class="tab" href="#products">Products</a><a class="tab" href="#cart">Cart (<span id="n">0</span>)</a><a class="tab" href="#checkout">Checkout</a><a class="tab" href="#about">About</a><a class="tab" href="#contact">Contact</a><a class="tab" href="#admin">Owner</a></nav>
 <main id="m">Loading…</main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -108,6 +108,16 @@ function music(on){clearInterval(timer);timer=null;if(on){if(!ac)setup();ac.resu
 document.addEventListener('click',function(e){if(e.target.id==='music'){muted=!!timer;music(!timer)}else if(!timer&&!muted)music(true)});
 document.addEventListener('visibilitychange',function(){if(document.hidden)music(false)});
 // Soft background tune, generated in the browser. Phones only allow sound after a tap.
+// Redraw on live updates, but never while someone is typing in a form
+function refresh(){count();if(!m.querySelector('#order,#login')||!lines().length)render()}
+if(config.apiKey==='PASTE'){m.innerHTML='<div class="card">Shop setup is not finished. Follow the setup guide.</div>'}else{
+ firebase.initializeApp(config);db=firebase.firestore();auth=firebase.auth();
+ db.collection('products').onSnapshot(function(s){products=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});refresh()},fail);
+ db.collection('settings').doc('shop').onSnapshot(function(d){info=d.data()||info},fail);
+ auth.onAuthStateChanged(function(u){user=u;if(stop){stop();stop=null}orders=[];
+  if(u)stop=db.collection('orders').orderBy('date','desc').onSnapshot(function(s){orders=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(page()==='admin')render()},fail);
+  if(page()==='admin')render()});
+}
 </script><canvas id="fx" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none"></canvas>
 <script>
 (function(){
